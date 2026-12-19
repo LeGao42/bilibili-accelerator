@@ -313,6 +313,16 @@ What was measured, 2026-11-26, headless Edge on a real video page, logged out, 2
 
 Splitting from the start lost because every chunk on a mainland mirror at an uncached offset waited 1–2 s for its first byte, while the assigned edge, once warm, delivered 20–90 Mbps on its own. Judging the host at 0.4 s called helpers onto hosts that were only between request and first byte. As shipped, throughput is within the run-to-run noise of a single host, and each request that hung on a single host completed through the others. The logged-out player only plays low-quality preview streams with fragments of about 100 KB, so the real player was checked accepting assembled responses with the thresholds lowered in a local copy: six fragments from four hosts, no player error, playback and buffer advancing normally. Not yet checked: logged-in playback at high quality, Safari, and Firefox.
 
+## Mainland China sessions (`mainlandOnly`)
+
+Viewers inside mainland China cannot reliably reach overseas `*ov` edges or Akamai, and Bilibili's playurls there often issue PCDN primary URLs alongside mainland UPOS backups (`upos-*-estg*`, backup `*b` mirrors like `mirrorcosb`/`mirrorhwb`/`mirrorbdb`, and Baidu Cloud `mirrorbd`/`mirrorbdb`).
+
+- **Automatic session detection (`routing.sessionRegion` / `isMainlandSession`)**: When a playurl's usable issued hosts contain at least one mainland UPOS host and no overseas hosts, the session (and page fallback) automatically switches to mainland-only mode:
+  - PCDN URLs with no issued UPOS backup fall back to `core.MAINLAND_DEFAULT_HOST` (`upos-sz-mirrorali.bilivideo.com`) instead of `upos-sz-mirrorcosov.bilivideo.com`.
+  - Race challengers and multi-source helpers filter out overseas `*ov` and `.akamaized.net` hosts via `candidatesFor(..., { mainlandOnly: true })` and `core.filterCandidatePool(..., true)`.
+- **Manual override (`config.mainlandOnly`)**: **仅使用国内线路 / Mainland servers only** in Advanced settings forces mainland-only routing immediately, protecting PCDN-only payloads received before any mainland UPOS host is seen and moving overseas fixed-server picks onto `MAINLAND_DEFAULT_HOST`.
+- **Dolby & FLAC tracks**: `promoteIssued` promotes issued official UPOS backups over PCDN on `dash.dolby.audio` and `dash.flac.audio` in addition to `dash.video` and `dash.audio`.
+
 ## Not doing
 
 - **Racing every fragment on two hosts.** It would follow the fastest host fragment by fragment, and double both the viewer's traffic and Bilibili's origin pulls.
@@ -347,7 +357,7 @@ Where the code refines the design above, and why:
 
 ## Validation so far
 
-- `src/core/routing.js` holds the decisions as pure functions (20 tests in `test/routing.test.js`). `test/v5-engine.test.js` drives the page script end to end with an XHR shaped like the player's loader, a fake clock, a `<video>` with a buffer, and races (20 tests). The suite runs 115 tests.
+- `src/core/routing.js` holds the decisions as pure functions (`test/routing.test.js`, `test/cache-verdict.test.js`, `test/history-bands.test.js`, `test/mainland.test.js`). `test/v5-engine.test.js` and `test/mainland.test.js` drive the page script end to end with an XHR shaped like the player's loader, a fake clock, a `<video>` with a buffer, and races. The unit suite runs 154 tests.
 - **Chromium, real player, logged in, highest quality**, with the assigned host made slow by pointing the page's playurl at `mirroraliov` (1–2 Mbps for any file from this network). Two runs on two cold videos:
 
 | | run 1 (1080P, 1.6–2 MB fragments) | run 2 (720P, 1–1.7 MB fragments) |

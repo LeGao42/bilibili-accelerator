@@ -26,15 +26,17 @@ manifest.version = pkg.version;
 
 const userscriptHeader = `// ==UserScript==
 // @name         Bilibili Accelerator
-// @name:zh-CN   Bilibili Accelerator - B站海外播放加速
+// @name:zh-CN   Bilibili Accelerator - B站播放加速
 // @namespace    https://github.com/realzza/bilibili-accelerator
 // @version      ${pkg.version}
-// @description  Smoother Bilibili playback for overseas viewers.
-// @description:zh-CN 缓解海外用户看 B 站冷门视频时的卡顿。
-// @author       realzza
+// @description  Smoother Bilibili playback for overseas and mainland China viewers.
+// @description:zh-CN 改善海外及中国大陆网络下看 B 站时的卡顿与 PCDN 限速。
+// @author       realzza, LeGao42
 // @license      MIT
-// @homepageURL  https://github.com/realzza/bilibili-accelerator
-// @supportURL   https://github.com/realzza/bilibili-accelerator/issues
+// @homepageURL  https://github.com/LeGao42/bilibili-accelerator
+// @supportURL   https://github.com/LeGao42/bilibili-accelerator/issues
+// @updateURL    https://raw.githubusercontent.com/LeGao42/bilibili-accelerator/main/dist/bilibili-accelerator.user.js
+// @downloadURL  https://raw.githubusercontent.com/LeGao42/bilibili-accelerator/main/dist/bilibili-accelerator.user.js
 // @match        https://*.bilibili.com/*
 // @match        https://*.bilibili.tv/*
 // @run-at       document-start

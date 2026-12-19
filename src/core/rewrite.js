@@ -64,6 +64,10 @@
     "upos-tf-all-tx.bilivideo.com"
   ]);
 
+  // Fallback UPOS mirror when running inside mainland China, where overseas
+  // *ov edges time out or fail to connect.
+  const MAINLAND_DEFAULT_HOST = "upos-sz-mirrorali.bilivideo.com";
+
   const DEFAULT_CONFIG = Object.freeze({
     enabled: true,
     lang: "en",                                    // en | zh (UI language)
@@ -82,6 +86,7 @@
     stallRecovery: true,                           // auto mode: switch servers on evidence
     p2pGuard: false,                               // opt-in WebRTC/PCDN neutralizer
     multiSource: false,                            // experimental: fetch fragments from several hosts at once
+    mainlandOnly: false,                           // skip overseas mirrors (for mainland China networks)
     maxDepth: 20,
     schemaVersion: SCHEMA_VERSION
   });
@@ -163,6 +168,7 @@
       merged.theme = DEFAULT_CONFIG.theme;
     }
     merged.multiSource = merged.multiSource === true;
+    merged.mainlandOnly = merged.mainlandOnly === true;
     merged.schemaVersion = SCHEMA_VERSION;
     return merged;
   }
@@ -319,10 +325,33 @@
     return config.mcdnStrategy === "proxy-v1" && url.pathname.startsWith("/v1/resource/");
   }
 
+  function isOverseasHost(host) {
+    const h = cleanHost(host).toLowerCase().replace(/:\d+$/, "");
+    return /\.akamaized\.net$/.test(h) || /^upos-[a-z]+-mirror[a-z0-9]+ov\.bilivideo\.com$/.test(h);
+  }
+
+  function filterCandidatePool(pool, mainlandOnly) {
+    const list = Array.isArray(pool) ? pool.slice() : CANDIDATE_POOL.slice();
+    if (!mainlandOnly) {
+      return list;
+    }
+    const kept = list.filter(function (h) { return !isOverseasHost(h); });
+    if (kept.length) {
+      return kept;
+    }
+    return CANDIDATE_POOL.filter(function (h) { return !isOverseasHost(h); });
+  }
+
   // The host to rewrite slow UPOS/PCDN URLs toward: the fixed server, or in
-  // auto mode the default target (the page script passes it in).
+  // auto mode the default target (the page script passes it in). Under
+  // mainlandOnly, an overseas mirror (such as the stock mirrorcosov default)
+  // is replaced with MAINLAND_DEFAULT_HOST so PCDN fallbacks never time out.
   function selectTarget(config) {
-    return cleanHost(config.pcdnHost) || CDN_HOSTS[0];
+    const host = cleanHost(config.pcdnHost);
+    if (config.mainlandOnly && (!host || isOverseasHost(host))) {
+      return MAINLAND_DEFAULT_HOST;
+    }
+    return host || CDN_HOSTS[0];
   }
 
   function rewriteUrlDetail(value, rawConfig) {
@@ -740,10 +769,13 @@
     panelPlacement,
     CDN_HOSTS,
     CANDIDATE_POOL,
+    MAINLAND_DEFAULT_HOST,
     ACCENT_KEYS,
     THEME_MODES,
     DEFAULT_CONFIG,
     normalizeConfig,
+    isOverseasHost,
+    filterCandidatePool,
     hasMediaSignal: hasBiliMediaSignal,
     classify,
     isSlowLiveHost,

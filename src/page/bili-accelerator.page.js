@@ -315,19 +315,31 @@
     renderStatus();
   }
 
+  function useMainlandOnly(session) {
+    if (config.mainlandOnly) {
+      return true;
+    }
+    if (session && session.mainlandOnly != null) {
+      return session.mainlandOnly;
+    }
+    return engine.detectedMainland;
+  }
+
   // The config the per-URL rules run with. Fixed selection uses the settings as
   // saved. Auto selection only keeps P2P, PCDN and MCDN off playback: which
   // healthy host serves the video is the routing engine's call, made from
   // measurements, so force mode, the Akamai rewrite and a saved target host
   // don't apply there.
-  function rewriteConfig() {
+  function rewriteConfig(session) {
     if (config.selection !== "auto") {
       return config;
     }
+    const mainland = useMainlandOnly(session);
     return Object.assign({}, config, {
       mode: config.mode === "off" ? "off" : "bad-only",
       rewriteAkamai: false,
-      pcdnHost: core.DEFAULT_CONFIG.pcdnHost
+      mainlandOnly: mainland,
+      pcdnHost: mainland ? core.MAINLAND_DEFAULT_HOST : core.DEFAULT_CONFIG.pcdnHost
     });
   }
 
@@ -350,8 +362,15 @@
       return;
     }
     routing.dashContainers(payload).forEach(function (dash) {
-      ["video", "audio"].forEach(function (kind) {
-        (Array.isArray(dash[kind]) ? dash[kind] : []).forEach(function (entry) {
+      const lists = [dash.video, dash.audio];
+      if (dash.dolby && Array.isArray(dash.dolby.audio)) {
+        lists.push(dash.dolby.audio);
+      }
+      if (dash.flac && dash.flac.audio) {
+        lists.push([dash.flac.audio]);
+      }
+      lists.forEach(function (entries) {
+        (Array.isArray(entries) ? entries : []).forEach(function (entry) {
           if (!entry || typeof entry !== "object") {
             return;
           }
@@ -380,9 +399,9 @@
   // the URLs as issued, a PCDN base gives way to an issued backup, and then the
   // per-URL rules run.
   function rewritePlayurl(payload, tracker) {
-    ingestPlayurl(payload);
+    const session = ingestPlayurl(payload);
     promoteIssued(payload, tracker);
-    return core.rewriteObject(payload, rewriteConfig(), tracker);
+    return core.rewriteObject(payload, rewriteConfig(session), tracker);
   }
 
   function rewritePayload(payload, source) {
@@ -430,8 +449,10 @@
       return rawUrl;
     }
     let url = rawUrl;
+    const key = routing.fileKey(rawUrl);
+    const session = key ? engine.sessions.get(routing.cidOf(key)) : null;
     try {
-      const detail = core.rewriteUrlDetail(rawUrl, rewriteConfig());
+      const detail = core.rewriteUrlDetail(rawUrl, rewriteConfig(session));
       if (detail.changed) {
         record([detail], "segment");
         url = detail.url;
@@ -771,6 +792,7 @@
     sessions: new Map(),        // cid -> session, one per video on the page
     current: null,              // the session whose video fragments came last
     history: loadHistory(),
+    detectedMainland: false,    // inferred when Bilibili issues mainland-only UPOS hosts
     synthetic: { used: 0, disabled: false, pending: null, noRetry: 0 },
     hiddenSince: null,
     hiddenSpans: [],
@@ -807,6 +829,7 @@
     return {
       cid,
       table: { cid, reps: {} },
+      mainlandOnly: null,    // inferred per-session from issued UPOS regions
       requiredBps: 0,
       assigned: null,        // the host the player used first
       lastHost: null,        // the host of the latest video request
@@ -859,7 +882,7 @@
   // its signature from.
   function ingestPlayurl(payload) {
     if (!config.enabled || !payload || typeof payload !== "object") {
-      return;
+      return null;
     }
     let table = null;
     try {
@@ -868,13 +891,22 @@
       table = null;
     }
     if (!table || !table.cid) {
-      return;
+      return null;
     }
     const session = sessionFor(table.cid);
     // A refresh of the same video brings fresh signatures; take them.
     Object.keys(table.reps).forEach(function (key) {
       session.table.reps[key] = table.reps[key];
     });
+    const region = routing.sessionRegion(session.table);
+    if (region === "mainland") {
+      session.mainlandOnly = true;
+      engine.detectedMainland = true;
+    } else if (region === "overseas") {
+      session.mainlandOnly = false;
+      engine.detectedMainland = false;
+    }
+    return session;
   }
 
   function hostStats(session, host) {
@@ -1194,7 +1226,7 @@
     const wall = Date.now();
     const now = nowMs();
     const challengers = routing.pickChallengers({
-      candidates: routing.candidatesFor(rep, config.candidatePool),
+      candidates: routing.candidatesFor(rep, config.candidatePool, { mainlandOnly: useMainlandOnly(session) }),
       current,
       issued: rep.issued,
       measured: session.measured,
@@ -1429,8 +1461,10 @@
     if (session.multiFailed[slot]) {
       return null;
     }
+    const mainland = useMainlandOnly(session);
+    const pool = core.filterCandidatePool(config.candidatePool, mainland);
     const others = routing.pickChallengers({
-      candidates: rep ? routing.candidatesFor(rep, config.candidatePool) : [primary].concat(config.candidatePool),
+      candidates: rep ? routing.candidatesFor(rep, pool, { mainlandOnly: mainland }) : [primary].concat(pool),
       current: primary,
       issued: rep ? rep.issued : [primary],
       measured: session.measured,
@@ -3020,7 +3054,7 @@
         fastest: function (n) { return "Compared " + n + " servers; this one is fastest"; }
       },
       regions: { overseas: "Overseas", mainland: "Mainland" },
-      vendors: { tencent: "Tencent Cloud", alibaba: "Alibaba Cloud", huawei: "Huawei Cloud", akamai: "Akamai" },
+      vendors: { tencent: "Tencent Cloud", alibaba: "Alibaba Cloud", huawei: "Huawei Cloud", baidu: "Baidu Cloud", akamai: "Akamai" },
       switchCount: function (n) { return "Switched servers " + n + (n === 1 ? " time" : " times") + " on this video"; },
       p2pCount: function (n) { return "Kept " + n + " P2P node" + (n === 1 ? "" : "s") + " out of playback"; },
       spdTitle: "Download speed",
@@ -3051,6 +3085,7 @@
       mcdnAll: "Proxy all MCDN", mcdnV1: "Proxy /v1 only", mcdnReplace: "Replace host",
       portTitle: "Catch hidden PCDN", portNote: "Treat odd ports as slow (recommended)",
       stallTitle: "Auto-switch servers", stallNote: "Switch when a server can't keep up",
+      mainlandTitle: "Mainland servers only", mainlandNote: "Skip overseas servers (for mainland China)",
       multiTitle: "Multi-server download", multiNote: "Experimental: fetch from several servers at once",
       akamaiTitle: "Rewrite Akamai", akamaiNote: "Only if Akamai is slow on your network",
       p2pTitle: "Stop bandwidth sharing", p2pNote: "Block Bilibili's P2P upload (reload to apply)",
@@ -3081,7 +3116,7 @@
         fastest: function (n) { return "已比较 " + n + " 条线路，当前线路最快"; }
       },
       regions: { overseas: "海外", mainland: "大陆" },
-      vendors: { tencent: "腾讯云", alibaba: "阿里云", huawei: "华为云", akamai: "Akamai" },
+      vendors: { tencent: "腾讯云", alibaba: "阿里云", huawei: "华为云", baidu: "百度云", akamai: "Akamai" },
       switchCount: function (n) { return "本视频切换了 " + n + " 次线路"; },
       p2pCount: function (n) { return "已避开 " + n + " 个 P2P 节点"; },
       spdTitle: "下载速度",
@@ -3112,6 +3147,7 @@
       mcdnAll: "代理所有 MCDN", mcdnV1: "仅代理 /v1", mcdnReplace: "替换域名",
       portTitle: "抓取隐藏 PCDN", portNote: "把奇怪端口的服务器当作慢节点（推荐）",
       stallTitle: "自动切换线路", stallNote: "线路速度不足时，自动切换到更快的线路",
+      mainlandTitle: "仅使用国内线路", mainlandNote: "跳过海外节点（适合中国大陆网络）",
       multiTitle: "多线路并行下载", multiNote: "实验功能：同时从几条线路分段下载",
       akamaiTitle: "改写 Akamai", akamaiNote: "仅当 Akamai 在你的网络上很慢时使用",
       p2pTitle: "停止带宽共享", p2pNote: "阻止 B 站的 P2P 上传（刷新后生效）",
@@ -3799,7 +3835,11 @@
       { value: "auto", key: "selAuto" },
       { value: "fixed", key: "selFixed" }
     ], config.selection, function (value) {
-      saveConfig(Object.assign({}, config, { selection: value }));
+      const patch = { selection: value };
+      if (value === "fixed" && config.mainlandOnly && core.isOverseasHost(config.pcdnHost)) {
+        patch.pcdnHost = core.MAINLAND_DEFAULT_HOST;
+      }
+      saveConfig(Object.assign({}, config, patch));
       syncHostControls();
       renderStatus();
     });
@@ -3899,6 +3939,18 @@
         saveConfig(Object.assign({}, config, { stallRecovery: checked }));
       });
 
+    const mainlandRow = createSwitchRow("mainlandTitle", "mainlandNote",
+      config.mainlandOnly, function (checked) {
+        const patch = { mainlandOnly: checked };
+        if (checked && config.selection === "fixed" && core.isOverseasHost(config.pcdnHost)) {
+          patch.pcdnHost = core.MAINLAND_DEFAULT_HOST;
+        }
+        saveConfig(Object.assign({}, config, patch));
+        syncHostControls();
+        renderStatus();
+      });
+    mainlandRow.querySelector("input").id = "ba-mainland";
+
     const p2pRow = createSwitchRow("p2pTitle", "p2pNote",
       config.p2pGuard, function (checked) {
         saveConfig(Object.assign({}, config, { p2pGuard: checked }));
@@ -3964,6 +4016,7 @@
     adv.appendChild(createField("fMcdn", mcdn));
     adv.appendChild(portRow);
     adv.appendChild(stallRow);
+    adv.appendChild(mainlandRow);
     adv.appendChild(multiRow);
     adv.appendChild(akamaiRow);
     adv.appendChild(p2pRow);

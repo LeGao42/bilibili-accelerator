@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Bilibili Accelerator",
   "version": "0.5.1",
-  "description": "Smoother Bilibili playback for overseas viewers.",
+  "description": "Smoother Bilibili playback for overseas and mainland China viewers.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",

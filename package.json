@@ -2,7 +2,7 @@
   "name": "bilibili-accelerator",
   "version": "0.5.1",
   "private": true,
-  "description": "Smoother Bilibili playback for overseas viewers.",
+  "description": "Smoother Bilibili playback for overseas and mainland China viewers.",
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node --test",

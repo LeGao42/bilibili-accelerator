@@ -230,19 +230,50 @@
   }
 
   // Every host a representation can be fetched from: what Bilibili issued,
-  // then the pool mirrors a swap can reach.
-  function candidatesFor(rep, pool) {
+  // then the pool mirrors a swap can reach. Under opts.mainlandOnly, overseas
+  // mirrors are excluded so mainland China networks never race dead edges.
+  function candidatesFor(rep, pool, opts) {
     if (!rep) {
       return [];
     }
-    const out = rep.issued.slice();
+    const mainlandOnly = !!(opts && opts.mainlandOnly);
+    const skip = function (h) { return mainlandOnly && describeHost(h).region === "overseas"; };
+    const out = rep.issued.filter(function (h) { return !skip(h); });
     (pool || []).forEach(function (h) {
       const host = String(h || "").toLowerCase();
-      if (host && out.indexOf(host) === -1 && urlFor(rep, host)) {
+      if (host && !skip(host) && out.indexOf(host) === -1 && urlFor(rep, host)) {
         out.push(host);
       }
     });
-    return out;
+    return out.length ? out : rep.issued.slice();
+  }
+
+  // Infer whether Bilibili's playurl placed this session on mainland or
+  // overseas edges: "overseas" if any issued host is overseas, "mainland" if
+  // at least one issued host is mainland and none are overseas, else null.
+  function sessionRegion(table) {
+    if (!table || !table.reps) {
+      return null;
+    }
+    let sawMainland = false;
+    const keys = Object.keys(table.reps);
+    for (let i = 0; i < keys.length; i += 1) {
+      const issued = (table.reps[keys[i]] && table.reps[keys[i]].issued) || [];
+      for (let j = 0; j < issued.length; j += 1) {
+        const region = describeHost(issued[j]).region;
+        if (region === "overseas") {
+          return "overseas";
+        }
+        if (region === "mainland") {
+          sawMainland = true;
+        }
+      }
+    }
+    return sawMainland ? "mainland" : null;
+  }
+
+  function isMainlandSession(table) {
+    return sessionRegion(table) === "mainland";
   }
 
   // ---- goodput --------------------------------------------------------------
@@ -633,7 +664,26 @@
 
   // ---- labels ---------------------------------------------------------------
 
-  const VENDORS = { cos: "tencent", ali: "alibaba", hw: "huawei", tx: "tencent", akam: "akamai" };
+  const VENDORS = {
+    cos: "tencent",
+    ali: "alibaba",
+    oss: "alibaba",
+    hw: "huawei",
+    tx: "tencent",
+    bd: "baidu",
+    akam: "akamai"
+  };
+
+  function vendorOf(code) {
+    if (VENDORS[code]) {
+      return VENDORS[code];
+    }
+    // Backup mainland mirrors append "b" (e.g. mirrorcosb, mirrorhwb, mirrorbdb).
+    if (code && code.length > 2 && code.charAt(code.length - 1) === "b") {
+      return VENDORS[code.slice(0, -1)] || null;
+    }
+    return null;
+  }
 
   // What a host is, for the panel: which side of the Pacific and whose cloud.
   function describeHost(host) {
@@ -643,11 +693,15 @@
     }
     let m = /^upos-[a-z]+-mirror([a-z0-9]+?)(ov)?\.bilivideo\.com$/.exec(h);
     if (m) {
-      return { region: m[2] ? "overseas" : "mainland", vendor: VENDORS[m[1]] || null, id: m[1] + (m[2] || "") };
+      return { region: m[2] ? "overseas" : "mainland", vendor: vendorOf(m[1]), id: m[1] + (m[2] || "") };
+    }
+    m = /^upos-[a-z]+-estg([a-z0-9]+)\.bilivideo\.com$/.exec(h);
+    if (m) {
+      return { region: "mainland", vendor: vendorOf(m[1]), id: "estg" + m[1] };
     }
     m = /^upos-tf-all-([a-z]+)\.bilivideo\.com$/.exec(h);
     if (m) {
-      return { region: "mainland", vendor: VENDORS[m[1]] || null, id: "tf-" + m[1] };
+      return { region: "mainland", vendor: vendorOf(m[1]), id: "tf-" + m[1] };
     }
     return { region: null, vendor: null, id: h.split(".")[0] || h };
   }
@@ -668,6 +722,8 @@
     buildTable,
     urlFor,
     candidatesFor,
+    sessionRegion,
+    isMainlandSession,
     createEstimator,
     recentRate,
     stuckVerdict,
