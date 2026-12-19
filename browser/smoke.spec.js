@@ -134,6 +134,9 @@ function notesOffOneLine(texts) {
   };
   const off = [];
   shadow.querySelectorAll(".ba-switch-note").forEach((el) => {
+    if (el.closest && el.closest("[hidden]")) {
+      return;
+    }
     if (lines(el) !== 1) {
       off.push(el.textContent);
     }
@@ -161,15 +164,20 @@ test.describe("with room for the whole panel", () => {
   // system font there, the same one the notes were written against.
   test("every note fits on one line in English and Chinese", async ({ page }) => {
     const strings = panelStrings();
-    const off = {};
+    const off = { en: [], zh: [] };
     await badge(page).click();
     await page.locator("#ba-adv-toggle").click();
-    // A fixed server shows the rows that auto selection hides.
-    await page.locator("select:has(option[value=fixed])").selectOption("fixed");
-    for (const [lang, button] of [["en", "EN"], ["zh", "中"]]) {
-      await page.getByRole("button", { name: button, exact: true }).click();
-      await expect(page.locator("#ba-adv-label")).toHaveText(strings[lang].advHide);
-      off[lang] = await page.evaluate(notesOffOneLine, statusTexts(strings[lang]));
+    const serverSelect = page.locator("select:has(option[value=fixed])");
+    // Measure both auto (shows multi-server) and fixed (shows Akamai) so every
+    // switch row is measured while visible.
+    for (const mode of ["auto", "fixed"]) {
+      await serverSelect.selectOption(mode);
+      for (const [lang, button] of [["en", "EN"], ["zh", "中"]]) {
+        await page.getByRole("button", { name: button, exact: true }).click();
+        await expect(page.locator("#ba-adv-label")).toHaveText(strings[lang].advHide);
+        const bad = await page.evaluate(notesOffOneLine, statusTexts(strings[lang]));
+        off[lang].push(...bad);
+      }
     }
     expect(off).toEqual({ en: [], zh: [] });
   });

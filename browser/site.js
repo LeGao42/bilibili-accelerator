@@ -79,7 +79,10 @@ function answer(route, site) {
     return route.fulfill({
       status: 206,
       contentType: "video/mp4",
-      headers: Object.assign({ "content-range": "bytes 0-" + (SEGMENT_BYTES - 1) + "/4194304" }, cors),
+      headers: Object.assign({
+        "content-range": "bytes 0-" + (SEGMENT_BYTES - 1) + "/4194304",
+        "access-control-expose-headers": "content-range"
+      }, cors),
       body: Buffer.alloc(SEGMENT_BYTES)
     });
   }

@@ -296,9 +296,14 @@
     req.ended = true;
     if (status === 206 && !session.sizes[req.key]) {
       try {
-        const got = routing.parseContentRange(req.xhr.getResponseHeader("Content-Range"));
-        if (got && got.total > 0) {
-          session.sizes[req.key] = got.total;
+        const allHeaders = typeof req.xhr.getAllResponseHeaders === "function"
+          ? req.xhr.getAllResponseHeaders()
+          : null;
+        if (allHeaders === null || /^content-range:/im.test(allHeaders)) {
+          const got = routing.parseContentRange(req.xhr.getResponseHeader("Content-Range"));
+          if (got && got.total > 0) {
+            session.sizes[req.key] = got.total;
+          }
         }
       } catch (_) {}
     }
