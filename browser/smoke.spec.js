@@ -88,7 +88,7 @@ test("the panel follows the system theme until one is picked, and keeps the pick
 // out of the source so that a note added later is measured without anyone
 // having to list it here.
 function panelStrings() {
-  const source = fs.readFileSync(path.join(__dirname, "../src/page/bili-accelerator.page.js"), "utf8");
+  const source = require("../src/page").readPageSource();
   const table = /\n  const STRINGS = (\{\n[\s\S]*?\n  \});\n/.exec(source);
   if (!table) {
     throw new Error("STRINGS not found in the page script; panelStrings() needs to follow it");
@@ -173,4 +173,30 @@ test.describe("with room for the whole panel", () => {
     }
     expect(off).toEqual({ en: [], zh: [] });
   });
+});
+
+test("mainland mode filters overseas options in fixed-server picker and updates selection", async ({ page }) => {
+  await badge(page).click();
+  await page.locator("#ba-adv-toggle").click();
+  await page.locator("select:has(option[value=fixed])").selectOption("fixed");
+  const fixedHost = page.locator("#ba-fixed-host");
+  const before = await fixedHost.locator("option").evaluateAll((els) => els.map((e) => e.value));
+  expect(before).toContain("upos-sz-mirrorcosov.bilivideo.com");
+
+  await page.locator("#ba-mainland").check({ force: true });
+  const after = await fixedHost.locator("option").evaluateAll((els) => els.map((e) => e.value));
+  expect(after.some((v) => v.includes("ov.bilivideo.com"))).toBe(false);
+  await expect(fixedHost).toHaveValue("upos-sz-mirrorali.bilivideo.com");
+});
+
+test("Alt+B hides and restores the badge, and clear-history works", async ({ page }) => {
+  await badge(page).click();
+  await page.locator("#ba-adv-toggle").click();
+  await page.locator("#ba-clear-history").click();
+  await expect(page.locator("#ba-clear-history")).toHaveText("Cleared ✓");
+
+  await page.locator("#ba-badge-hide").click();
+  await expect(badge(page)).toBeHidden();
+  await page.keyboard.press("Alt+KeyB");
+  await expect(badge(page)).toBeVisible();
 });

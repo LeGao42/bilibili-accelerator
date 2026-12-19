@@ -1,6 +1,7 @@
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import pageModule from "../src/page/index.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const dist = path.join(root, "dist");
@@ -9,7 +10,7 @@ const extensionDist = path.join(dist, "extension");
 const pkg = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
 const core = await readFile(path.join(root, "src/core/rewrite.js"), "utf8");
 const routing = await readFile(path.join(root, "src/core/routing.js"), "utf8");
-const page = await readFile(path.join(root, "src/page/bili-accelerator.page.js"), "utf8");
+const page = pageModule.readPageSource();
 const content = await readFile(path.join(root, "src/extension/content.js"), "utf8");
 const background = await readFile(path.join(root, "src/extension/background.js"), "utf8");
 const manifest = JSON.parse(await readFile(path.join(root, "src/extension/manifest.json"), "utf8"));

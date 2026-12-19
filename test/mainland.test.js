@@ -23,8 +23,11 @@ const FLAC = "/upgcxcode/05/16/44554912417/44554912417-1-30251.m4s";
 
 function loadPage(opts) {
   const o = opts || {};
-  const src = ["../src/core/rewrite.js", "../src/core/routing.js", "../src/page/bili-accelerator.page.js"]
-    .map((f) => fs.readFileSync(path.join(__dirname, f), "utf8")).join("\n");
+  const src = [
+    fs.readFileSync(path.join(__dirname, "../src/core/rewrite.js"), "utf8"),
+    fs.readFileSync(path.join(__dirname, "../src/core/routing.js"), "utf8"),
+    require("../src/page").readPageSource()
+  ].join("\n");
   let now = 1000;
   let seq = 1;
   const timers = [];

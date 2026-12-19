@@ -783,7 +783,12 @@
       // same
     }
   }, {
-    urls: ["https://*.bilivideo.com/*", "https://*.akamaized.net/*"],
-    types: ["xmlhttprequest"]
+    urls: [
+      "https://*.bilivideo.com/*",
+      "https://*.bilivideo.cn/*",
+      "https://*.bilivideo.net/*",
+      "https://*.akamaized.net/*"
+    ],
+    types: ["xmlhttprequest", "other"]
   }, ["responseHeaders"]);
 })(globalThis);

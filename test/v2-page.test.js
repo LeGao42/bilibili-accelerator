@@ -7,7 +7,7 @@ const vm = require("node:vm");
 function loadPage(extra) {
   const core = fs.readFileSync(path.join(__dirname, "../src/core/rewrite.js"), "utf8");
   const routingSrc = fs.readFileSync(path.join(__dirname, "../src/core/routing.js"), "utf8");
-  const page = fs.readFileSync(path.join(__dirname, "../src/page/bili-accelerator.page.js"), "utf8");
+  const page = require("../src/page").readPageSource();
 
   class FakeXHR {
     open(method, url) { this._method = method; this._url = url; }
@@ -46,7 +46,7 @@ function loadPage(extra) {
 function loadPageWithVideo() {
   const core = fs.readFileSync(path.join(__dirname, "../src/core/rewrite.js"), "utf8");
   const routingSrc = fs.readFileSync(path.join(__dirname, "../src/core/routing.js"), "utf8");
-  const page = fs.readFileSync(path.join(__dirname, "../src/page/bili-accelerator.page.js"), "utf8");
+  const page = require("../src/page").readPageSource();
   const documentListeners = new Map();
   const videoListeners = new Map();
   const timers = new Map();
@@ -132,7 +132,7 @@ function loadPageWithVideo() {
 function loadPageWithLiveHost(initialConfig) {
   const core = fs.readFileSync(path.join(__dirname, "../src/core/rewrite.js"), "utf8");
   const routingSrc = fs.readFileSync(path.join(__dirname, "../src/core/routing.js"), "utf8");
-  const page = fs.readFileSync(path.join(__dirname, "../src/page/bili-accelerator.page.js"), "utf8");
+  const page = require("../src/page").readPageSource();
   const nodes = new Map();
   const elements = [];
   const storage = new Map();
@@ -510,7 +510,7 @@ test("a PCDN base URL gives way to Bilibili's own backup, and backupUrl gains no
 });
 
 test("advanced toggle is pinned as the panel footer (stays under cursor)", () => {
-  const src = fs.readFileSync(path.join(__dirname, "../src/page/bili-accelerator.page.js"), "utf8");
+  const src = require("../src/page").readPageSource();
   const bodyIdx = src.indexOf("panel.appendChild(body)");
   const toggleIdx = src.indexOf("panel.appendChild(advToggle)");
   assert.ok(bodyIdx !== -1 && toggleIdx !== -1, "panel appends body and advToggle");

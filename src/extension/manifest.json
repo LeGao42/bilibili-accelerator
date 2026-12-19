@@ -40,6 +40,8 @@
     "https://*.bilibili.com/*",
     "https://*.bilibili.tv/*",
     "https://*.bilivideo.com/*",
+    "https://*.bilivideo.cn/*",
+    "https://*.bilivideo.net/*",
     "https://*.akamaized.net/*"
   ],
   "web_accessible_resources": [

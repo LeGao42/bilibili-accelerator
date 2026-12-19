@@ -300,7 +300,7 @@ Hosts are named by region and cloud, not by hostname, and the host Bilibili assi
 - **Splitting.** A helper takes the back half of the largest unfinished piece (`routing.pickSplit`). A piece whose host has sent nothing for 0.8 s is taken over by a host that has delivered bytes in this fragment.
 - **Checks.** Every response must be a 206 whose `Content-Range` starts at the byte asked for, out of a file of the size the player's own responses reported (init and index requests are below the threshold and go out normally). Helpers don't join until that size is known. A host that fails a check is out for the fragment.
 - **Failure.** Every host failing, or the player's own `xhr.timeout` running out, ends the request as a network error or timeout would; the player's retry of that range then goes out as a normal request. The player aborting the request cancels every piece.
-- The routing engine keeps running; a fragment its helpers rescued doesn't stop it from moving the video to a faster host.
+- The routing engine keeps running; a fragment its helpers rescued doesn't stop it from moving the video to a faster host. If the primary host needs helpers on two consecutive fragments and a helper clearly beats it (≥ 1.5× over at least 128 KB), `multiSend` promotes that helper directly to `session.active` (`trigger: "multi-helper"`) so subsequent fragments skip the help wait.
 
 What was measured, 2026-11-26, headless Edge on a real video page, logged out, 2 MB ranges at random offsets of one file, the same XHR through the page with the setting on and off in alternating order:
 
@@ -320,8 +320,8 @@ Viewers inside mainland China cannot reliably reach overseas `*ov` edges or Akam
 - **Automatic session detection (`routing.sessionRegion` / `isMainlandSession`)**: When a playurl's usable issued hosts contain at least one mainland UPOS host and no overseas hosts, the session (and page fallback) automatically switches to mainland-only mode:
   - PCDN URLs with no issued UPOS backup fall back to `core.MAINLAND_DEFAULT_HOST` (`upos-sz-mirrorali.bilivideo.com`) instead of `upos-sz-mirrorcosov.bilivideo.com`.
   - Race challengers and multi-source helpers filter out overseas `*ov` and `.akamaized.net` hosts via `candidatesFor(..., { mainlandOnly: true })` and `core.filterCandidatePool(..., true)`.
-- **Manual override (`config.mainlandOnly`)**: **仅使用国内线路 / Mainland servers only** in Advanced settings forces mainland-only routing immediately, protecting PCDN-only payloads received before any mainland UPOS host is seen and moving overseas fixed-server picks onto `MAINLAND_DEFAULT_HOST`.
-- **Dolby & FLAC tracks**: `promoteIssued` promotes issued official UPOS backups over PCDN on `dash.dolby.audio` and `dash.flac.audio` in addition to `dash.video` and `dash.audio`.
+- **Manual override (`config.mainlandOnly`)**: **仅使用国内线路 / Mainland servers only** in Advanced settings forces mainland-only routing immediately, protecting PCDN-only payloads received before any mainland UPOS host is seen, filtering overseas options out of the fixed-server dropdown, moving overseas fixed-server picks onto `MAINLAND_DEFAULT_HOST`, clearing any active overseas route on in-progress sessions, and ordering mainland official live CDNs ahead of overseas ones in `filterLiveUrlInfo`.
+- **Dolby & FLAC tracks**: `promoteIssued` promotes issued official UPOS backups over PCDN on `dash.dolby.audio` and `dash.flac.audio` in addition to `dash.video` and `dash.audio`, preferring non-overseas backups when mainland mode is active.
 
 ## Not doing
 
@@ -357,7 +357,7 @@ Where the code refines the design above, and why:
 
 ## Validation so far
 
-- `src/core/routing.js` holds the decisions as pure functions (`test/routing.test.js`, `test/cache-verdict.test.js`, `test/history-bands.test.js`, `test/mainland.test.js`). `test/v5-engine.test.js` and `test/mainland.test.js` drive the page script end to end with an XHR shaped like the player's loader, a fake clock, a `<video>` with a buffer, and races. The unit suite runs 154 tests.
+- `src/core/routing.js` holds the decisions as pure functions (`test/routing.test.js`, `test/cache-verdict.test.js`, `test/history-bands.test.js`, `test/mainland.test.js`). `test/v5-engine.test.js`, `test/mainland.test.js`, and `test/improvements.test.js` drive the page script and extension bridge end to end with an XHR shaped like the player's loader, a fake clock, a `<video>` with a buffer, and races. The unit suite runs 166 tests.
 - **Chromium, real player, logged in, highest quality**, with the assigned host made slow by pointing the page's playurl at `mirroraliov` (1–2 Mbps for any file from this network). Two runs on two cold videos:
 
 | | run 1 (1080P, 1.6–2 MB fragments) | run 2 (720P, 1–1.7 MB fragments) |

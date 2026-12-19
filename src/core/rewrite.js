@@ -594,15 +594,31 @@
     return typeof extra === "string" && /(?:^|[?&])os=mcdn(?:&|$)/i.test(extra);
   }
 
+  function isOverseasLiveHost(hostValue) {
+    const raw = String(hostValue || "");
+    let hostname = "";
+    try {
+      hostname = new URL(raw.indexOf("://") !== -1 ? raw : "https://" + raw.replace(/^\/\//, "")).hostname.toLowerCase();
+    } catch (_) {
+      hostname = cleanHost(raw).toLowerCase().replace(/:\d+$/, "");
+    }
+    if (!hostname) {
+      return false;
+    }
+    return isOverseasHost(hostname) || /(?:^|--)ov-/.test(hostname);
+  }
+
   // Drop PCDN/MCDN entries from live url_info host lists, keeping the official
   // CDN entries the player can fail over to. Never removes the last usable host:
-  // if every entry looks slow, the list is left untouched. Returns rewrite-shaped
-  // entries ({original, url, reason}) so callers can log them like URL rewrites.
+  // if every entry looks slow, the list is left untouched. Under mainlandOnly,
+  // mainland live hosts are placed ahead of overseas ones while keeping the
+  // overseas entries at the tail as failover. Returns rewrite-shaped entries
+  // ({original, url, reason}) so callers can log them like URL rewrites.
   function filterLiveUrlInfo(payload, rawConfig, depth, seen) {
     const config = normalizeConfig(rawConfig);
     const level = depth || 0;
     const visited = seen || new WeakSet();
-    const result = { changed: false, rewrites: [] };
+    const result = { changed: false, rewrites: [], hosts: [] };
 
     if (!config.enabled || config.mode === "off" ||
         payload == null || typeof payload !== "object" ||
@@ -612,26 +628,58 @@
     visited.add(payload);
 
     const list = payload.url_info;
-    if (Array.isArray(list) && list.length > 1 &&
+    if (Array.isArray(list) && list.length > 0 &&
         list.every(function (item) { return item && typeof item.host === "string"; })) {
-      const kept = list.filter(function (item) {
-        return !isSlowLiveHost(item.host, item.extra, config);
-      });
-      if (kept.length > 0 && kept.length < list.length) {
-        list.forEach(function (item) {
-          if (kept.indexOf(item) === -1) {
-            result.rewrites.push({
-              changed: true,
-              original: item.host,
-              url: kept[0].host,
-              reason: "live-pcdn-filter"
-            });
-          }
+      let kept = list.slice();
+      if (list.length > 1) {
+        const clean = list.filter(function (item) {
+          return !isSlowLiveHost(item.host, item.extra, config);
         });
+        if (clean.length > 0 && clean.length < list.length) {
+          list.forEach(function (item) {
+            if (clean.indexOf(item) === -1) {
+              result.rewrites.push({
+                changed: true,
+                original: item.host,
+                url: clean[0].host,
+                reason: "live-pcdn-filter"
+              });
+            }
+          });
+          kept = clean;
+          result.changed = true;
+        }
+      }
+      if (config.mainlandOnly && kept.length > 1) {
+        const mainland = kept.filter(function (item) { return !isOverseasLiveHost(item.host); });
+        const overseas = kept.filter(function (item) { return isOverseasLiveHost(item.host); });
+        if (mainland.length > 0 && overseas.length > 0) {
+          const ordered = mainland.concat(overseas);
+          const moved = ordered.some(function (item, i) { return item !== kept[i]; });
+          if (moved) {
+            if (isOverseasLiveHost(kept[0].host)) {
+              result.rewrites.push({
+                changed: true,
+                original: kept[0].host,
+                url: ordered[0].host,
+                reason: "live-mainland-prefer"
+              });
+            }
+            kept = ordered;
+            result.changed = true;
+          }
+        }
+      }
+      if (result.changed) {
         list.length = 0;
         kept.forEach(function (item) { list.push(item); });
-        result.changed = true;
       }
+      kept.forEach(function (item) {
+        const h = hostOf(item.host) || cleanHost(item.host);
+        if (h && result.hosts.indexOf(h) === -1) {
+          result.hosts.push(h);
+        }
+      });
     }
 
     const keys = Array.isArray(payload)
@@ -643,6 +691,11 @@
         result.changed = true;
         result.rewrites = result.rewrites.concat(child.rewrites);
       }
+      child.hosts.forEach(function (h) {
+        if (result.hosts.indexOf(h) === -1) {
+          result.hosts.push(h);
+        }
+      });
     }
     return result;
   }
@@ -775,6 +828,7 @@
     DEFAULT_CONFIG,
     normalizeConfig,
     isOverseasHost,
+    isOverseasLiveHost,
     filterCandidatePool,
     hasMediaSignal: hasBiliMediaSignal,
     classify,

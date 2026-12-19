@@ -59,6 +59,17 @@
     applyLang();
   });
 
+  if (api.storage && api.storage.onChanged) {
+    api.storage.onChanged.addListener(function (changes, area) {
+      if (area === "sync" && changes[STORE_KEY] && changes[STORE_KEY].newValue) {
+        const cfg = changes[STORE_KEY].newValue;
+        enabled.checked = cfg.enabled !== false;
+        lang = cfg.lang === "zh" ? "zh" : "en";
+        applyLang();
+      }
+    });
+  }
+
   enabled.addEventListener("change", function () {
     setConfig({ enabled: enabled.checked });
   });
