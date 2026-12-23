@@ -592,11 +592,14 @@
   // One fragment fetched from several hosts at once (the page's multiSend).
   // Each UPOS host speaks HTTP/2, so a browser keeps one connection per host
   // and splitting a range on a single host gains nothing; spreading it across
-  // hosts adds connections. A host that joins takes the back half of the
-  // largest unfinished piece, so it takes over the tail of a slow host's work
-  // instead of waiting for it.
+  // hosts adds independent connections and cloud paths. Helpers split by
+  // equal-finish-time water-filling (avoiding BDP abort waste on fast streams)
+  // and hedge slow trickling tails so a single straggler never holds a fragment
+  // hostage.
 
   const MULTI_MIN_SPLIT_BYTES = 128 * 1024;
+  const MULTI_ALIGN_BYTES = 64 * 1024;
+  const MULTI_EXPLORE_RATE = 0.05;
 
   // "bytes 0-1023/78081346" -> { start, end, total }.
   function parseContentRange(value) {
@@ -607,25 +610,333 @@
     return { start: Number(m[1]), end: Number(m[2]), total: m[3] === "*" ? NaN : Number(m[3]) };
   }
 
-  // The chunk an idle host should take half of: the in-progress chunk with
-  // the most bytes still to come, if halving it leaves both halves worth a
-  // request. chunks: [{ pos, end, busy, done }]; returns { chunk, at } or null,
-  // where `at` is the first byte of the half that moves.
-  function pickSplit(chunks) {
+  function alignBoundary(offset, minOffset, maxOffset, step) {
+    const clamped = Math.max(minOffset, Math.min(maxOffset, Math.round(offset)));
+    if (!(step > 1)) {
+      return clamped;
+    }
+    const snapped = Math.round(clamped / step) * step;
+    return snapped >= minOffset && snapped <= maxOffset ? snapped : clamped;
+  }
+
+  // Ordered candidate hosts for multi-source downloads (beyond `current`).
+  // Unlike pickChallengers (which picks 2 hosts with 20% exploration for a
+  // short race), this returns a wider pool (default 5) so multiSend can replace
+  // a dead source mid-fragment, prefers distinct cloud vendors for the first
+  // two active helper slots to decorrelate congestion, and uses lighter
+  // exploration (5%) so cold hosts don't stall every fifth fragment.
+  function pickMultiSources(input) {
+    const i = input || {};
+    const now = i.now || 0;
+    const limit = i.limit > 0 ? i.limit : 5;
+    const rand = typeof i.random === "function" ? i.random : Math.random;
+    const failed = i.failed || {};
+    const lost = i.lost || {};
+    const measured = i.measured || {};
+    const eligible = (i.candidates || []).filter(function (h) {
+      return h && h !== i.current && !(failed[h] >= ERROR_LIMIT);
+    });
+    if (!eligible.length) {
+      return [];
+    }
+    const fresh = eligible.filter(function (h) {
+      return !(lost[h] && now - lost[h] < LOST_RACE_REST_MS);
+    });
+    const rested = eligible.filter(function (h) {
+      return fresh.indexOf(h) === -1;
+    });
+    const band = beijingBand(i.now);
+    const failedLately = function (h) { return recentlyFailed(i.history, h, now) ? 1 : 0; };
+    const known = eligible.filter(function (h) { return !failedLately(h); })
+      .map(function (h) { return historyScore(i.history, h, band); })
+      .filter(function (s) { return s != null; }).sort(function (a, b) { return a - b; });
+    const typical = known.length ? known[Math.floor((known.length - 1) / 2)] : UNKNOWN_HOST_MBPS;
+    const score = function (h) {
+      const s = historyScore(i.history, h, band);
+      return s == null ? typical : s;
+    };
+    const overseas = function (h) { return describeHost(h).region === "overseas" ? 1 : 0; };
+    const cmp = function (a, b) {
+      return (failedLately(a) - failedLately(b)) || (score(b) - score(a)) || (overseas(a) - overseas(b));
+    };
+    const orderedFresh = fresh.slice().sort(cmp);
+    const orderedRested = rested.slice().sort(cmp);
+
+    const picks = [];
+    const seenVendors = {};
+    const curVendor = describeHost(i.current).vendor;
+    if (curVendor) {
+      seenVendors[curVendor] = true;
+    }
+    function addPick(h) {
+      if (!h || picks.length >= limit || picks.indexOf(h) !== -1) {
+        return;
+      }
+      picks.push(h);
+      const v = describeHost(h).vendor;
+      if (v) {
+        seenVendors[v] = true;
+      }
+    }
+
+    // 1) Try an unmeasured issued alternative (e.g. Akamai) first, as races do.
+    (i.issued || []).forEach(function (h) {
+      if (picks.length < 1 && fresh.indexOf(h) !== -1 && !measured[h]) {
+        addPick(h);
+      }
+    });
+
+    // 2) Fill the first two active helper slots with distinct cloud vendors when
+    //    healthy non-failing candidates exist, avoiding correlated bottlenecks.
+    const activeSlots = Math.min(2, limit);
+    for (let slot = picks.length; slot < activeSlots; slot += 1) {
+      const diverse = orderedFresh.filter(function (h) {
+        if (picks.indexOf(h) !== -1 || failedLately(h)) {
+          return false;
+        }
+        const v = describeHost(h).vendor;
+        return !v || !seenVendors[v];
+      })[0];
+      if (diverse) {
+        addPick(diverse);
+      } else {
+        const nextBest = orderedFresh.filter(function (h) { return picks.indexOf(h) === -1; })[0];
+        if (!nextBest) {
+          break;
+        }
+        addPick(nextBest);
+      }
+    }
+
+    // Light exploration on slot 1 (second helper) among healthy fresh backups.
+    if (picks.length >= 2 && rand() < MULTI_EXPLORE_RATE) {
+      const rest = orderedFresh.filter(function (h) {
+        return picks.indexOf(h) === -1 && !failedLately(h);
+      });
+      if (rest.length) {
+        picks[1] = rest[Math.floor(rand() * rest.length) % rest.length];
+      }
+    }
+
+    // 3) Append remaining fresh hosts, then rested hosts, as dynamic backups.
+    orderedFresh.forEach(addPick);
+    orderedRested.forEach(addPick);
+    return picks.slice(0, limit);
+  }
+
+  // Water-filling static pre-split for proactive aggregate mode: solves for
+  // equal finish time T across hosts with (rateBps, ttfbMs), dropping hosts
+  // whose startup latency leaves them with less than minSlice bytes.
+  //   sources: [{ host, rateBps, ttfbMs }]
+  //   returns [{ host, start, end }] covering [start, end] with no gaps.
+  function planWeightedSplits(start, end, sources, opts) {
+    const o = opts || {};
+    const minSlice = o.minSliceBytes > 0 ? o.minSliceBytes : MULTI_MIN_SPLIT_BYTES;
+    const align = o.alignBytes != null ? o.alignBytes : MULTI_ALIGN_BYTES;
+    const total = end - start + 1;
+    if (!(total > 0) || !Array.isArray(sources) || !sources.length) {
+      return [];
+    }
+    let active = sources.map(function (s) {
+      return {
+        host: s.host,
+        rateBps: s.rateBps > 0 ? s.rateBps : 10e6,
+        ttfbMs: s.ttfbMs >= 0 ? s.ttfbMs : 250
+      };
+    });
+    let alloc = null;
+    while (active.length > 1) {
+      let sumR = 0;
+      let sumLR = 0;
+      for (let i = 0; i < active.length; i += 1) {
+        sumR += active[i].rateBps;
+        sumLR += (active[i].ttfbMs / 1000) * active[i].rateBps;
+      }
+      const finishS = (total * 8 + sumLR) / sumR;
+      alloc = active.map(function (s) {
+        return Math.round((s.rateBps / 8) * Math.max(0, finishS - s.ttfbMs / 1000));
+      });
+      let minIdx = 0;
+      for (let i = 1; i < alloc.length; i += 1) {
+        if (alloc[i] < alloc[minIdx]) {
+          minIdx = i;
+        }
+      }
+      if (alloc[minIdx] < minSlice) {
+        active.splice(minIdx, 1);
+      } else {
+        break;
+      }
+    }
+    if (active.length === 1) {
+      return [{ host: active[0].host, start, end }];
+    }
+    const out = [];
+    let cursor = start;
+    for (let i = 0; i < active.length; i += 1) {
+      if (i === active.length - 1) {
+        out.push({ host: active[i].host, start: cursor, end });
+        break;
+      }
+      const remainingHosts = active.length - i - 1;
+      const minNext = cursor + minSlice;
+      const maxNext = end - remainingHosts * minSlice + 1;
+      const nextStart = alignBoundary(cursor + alloc[i], minNext, maxNext, align);
+      out.push({ host: active[i].host, start: cursor, end: nextStart - 1 });
+      cursor = nextStart;
+    }
+    return out;
+  }
+
+  // Batch equal-finish-time partition when K helpers join an already-running
+  // chunk [pos, end] simultaneously. Splitting before launching any helper
+  // guarantees each helper gets an exact disjoint range with zero RST_STREAM
+  // aborts between helpers.
+  //   helpers: [{ host, rateBps, ttfbMs }]
+  //   returns { ownerEnd, pieces: [{ host, start, end }] } or null.
+  function planBatchSplit(pos, end, ownerRateBps, helpers, opts) {
+    const o = opts || {};
+    const minSlice = o.minSliceBytes > 0 ? o.minSliceBytes : MULTI_MIN_SPLIT_BYTES;
+    const align = o.alignBytes != null ? o.alignBytes : MULTI_ALIGN_BYTES;
+    const rem = end - pos + 1;
+    if (!Array.isArray(helpers) || !helpers.length || rem < 2 * minSlice) {
+      return null;
+    }
+    const r1 = Math.max(100000, ownerRateBps || 1e6);
+    const minKeep = r1 < 4e6 ? Math.min(64 * 1024, minSlice) : minSlice;
+    const maxHelpers = Math.max(1, Math.floor((rem - minKeep) / minSlice));
+    const chosen = helpers.slice(0, maxHelpers).map(function (h) {
+      return {
+        host: h.host,
+        rateBps: h.rateBps > 0 ? h.rateBps : 15e6,
+        ttfbMs: h.ttfbMs >= 0 ? h.ttfbMs : 250
+      };
+    });
+    if (!chosen.length) {
+      return null;
+    }
+    let sumR = 0;
+    let sumTtfb = 0;
+    chosen.forEach(function (h) { sumR += h.rateBps; sumTtfb += h.ttfbMs; });
+    const avgL = sumTtfb / (chosen.length * 1000);
+    const lBytes = avgL * (sumR / 8);
+    const keepRaw = Math.round((r1 * (rem + lBytes)) / (r1 + sumR));
+    const firstHelperStart = alignBoundary(pos + keepRaw, pos + minKeep, end - chosen.length * minSlice + 1, align);
+    const pieces = planWeightedSplits(firstHelperStart, end, chosen, { minSliceBytes: minSlice, alignBytes: align });
+    if (!pieces.length) {
+      return null;
+    }
+    return { ownerEnd: firstHelperStart - 1, pieces };
+  }
+
+  // The chunk an idle host should steal part of.
+  // Without opts: legacy 50/50 split of the largest unfinished busy chunk.
+  // With opts ({ helperRateBps, helperTtfbMs, now, minEtaGainMs }): ETA-aware
+  // equal-finish-time split that picks the slowest bottleneck, skips freshly
+  // launched requests still in normal TTFB, and never splits a fast chunk whose
+  // remaining time is shorter than helperTtfb + margin (avoiding BDP waste).
+  function pickSplit(chunks, opts) {
+    if (!opts) {
+      let best = null;
+      (chunks || []).forEach(function (c) {
+        if (!c || c.done || !c.busy) {
+          return;
+        }
+        const remaining = c.end - c.pos + 1;
+        if (remaining >= 2 * MULTI_MIN_SPLIT_BYTES && (!best || remaining > best.end - best.pos + 1)) {
+          best = c;
+        }
+      });
+      if (!best) {
+        return null;
+      }
+      return { chunk: best, at: best.pos + Math.floor((best.end - best.pos + 1) / 2) };
+    }
+    const now = opts.now || 0;
+    const helperRateBps = opts.helperRateBps > 0 ? opts.helperRateBps : 15e6;
+    const helperTtfbMs = opts.helperTtfbMs >= 0 ? opts.helperTtfbMs : 250;
+    const minGainMs = opts.minEtaGainMs >= 0 ? opts.minEtaGainMs : 450;
+    const freshTtfbMs = opts.freshTtfbMs >= 0 ? opts.freshTtfbMs : 800;
+    const align = opts.alignBytes != null ? opts.alignBytes : MULTI_ALIGN_BYTES;
     let best = null;
+    let bestEta = 0;
+    let bestRate = 0;
     (chunks || []).forEach(function (c) {
-      if (!c || c.done || !c.busy) {
+      if (!c || c.done || !c.busy || c.hedged) {
         return;
       }
       const remaining = c.end - c.pos + 1;
-      if (remaining >= 2 * MULTI_MIN_SPLIT_BYTES && (!best || remaining > best.end - best.pos + 1)) {
+      if (remaining < 2 * MULTI_MIN_SPLIT_BYTES) {
+        return;
+      }
+      if (!c.firstByteAt && now - (c.startedAt || 0) < freshTtfbMs) {
+        return;
+      }
+      const ownerRate = c.firstByteAt ? Math.max(50000, c.rateBps || 1e6) : 1e6;
+      const etaMs = !c.firstByteAt ? 2500 : (remaining * 8000) / ownerRate;
+      if (etaMs < helperTtfbMs + minGainMs) {
+        return;
+      }
+      if (!best || etaMs > bestEta) {
         best = c;
+        bestEta = etaMs;
+        bestRate = ownerRate;
       }
     });
     if (!best) {
       return null;
     }
-    return { chunk: best, at: best.pos + Math.floor((best.end - best.pos + 1) / 2) };
+    const rem = best.end - best.pos + 1;
+    const lBytes = (helperTtfbMs / 1000) * (helperRateBps / 8);
+    const keepRaw = Math.round((bestRate * (rem + lBytes)) / (bestRate + helperRateBps));
+    const minKeep = bestRate < 4e6 ? 64 * 1024 : MULTI_MIN_SPLIT_BYTES;
+    const at = alignBoundary(best.pos + keepRaw, best.pos + minKeep, best.end - MULTI_MIN_SPLIT_BYTES + 1, align);
+    return { chunk: best, at, etaMs: bestEta };
+  }
+
+  // Speculative tail-straggler hedge target: finds an unhedged busy chunk whose
+  // current owner is trickling or stalled so badly that an idle helper can beat
+  // it (including its own TTFB) by >= 1.5x. Eliminates the <256 KB straggler
+  // tail trap where pickSplit can no longer halve the chunk.
+  function pickHedge(chunks, opts) {
+    const o = opts || {};
+    const now = o.now || 0;
+    const helperRateBps = o.helperRateBps > 0 ? o.helperRateBps : 15e6;
+    const helperTtfbMs = o.helperTtfbMs >= 0 ? o.helperTtfbMs : 250;
+    const freshTtfbMs = o.freshTtfbMs >= 0 ? o.freshTtfbMs : 700;
+    const idleStallMs = o.idleStallMs >= 0 ? o.idleStallMs : 450;
+    const minOwnerEtaMs = o.minOwnerEtaMs >= 0 ? o.minOwnerEtaMs : 600;
+    const gain = o.gain > 1 ? o.gain : 1.5;
+    let best = null;
+    let bestEta = 0;
+    (chunks || []).forEach(function (c) {
+      if (!c || c.done || !c.busy || c.hedged) {
+        return;
+      }
+      const rem = c.end - c.pos + 1;
+      if (!(rem > 0)) {
+        return;
+      }
+      if (!c.firstByteAt && now - (c.startedAt || 0) < freshTtfbMs) {
+        return;
+      }
+      let ownerEtaMs;
+      if (!c.firstByteAt) {
+        ownerEtaMs = 2500;
+      } else if (now - (c.lastByteAt || c.firstByteAt) >= idleStallMs) {
+        ownerEtaMs = 2500;
+      } else {
+        ownerEtaMs = (rem * 8000) / Math.max(50000, c.rateBps || 50000);
+      }
+      const myEtaMs = helperTtfbMs + (rem * 8000) / helperRateBps;
+      if (ownerEtaMs > Math.max(minOwnerEtaMs, myEtaMs * gain)) {
+        if (!best || ownerEtaMs > bestEta) {
+          best = c;
+          bestEta = ownerEtaMs;
+        }
+      }
+    });
+    return best ? { chunk: best, etaMs: bestEta } : null;
   }
 
   // ---- history --------------------------------------------------------------
@@ -736,7 +1047,13 @@
     historyScore,
     beijingBand,
     parseContentRange,
+    MULTI_MIN_SPLIT_BYTES,
+    MULTI_ALIGN_BYTES,
+    pickMultiSources,
+    planWeightedSplits,
+    planBatchSplit,
     pickSplit,
+    pickHedge,
     recentlyFailed,
     recordSample,
     recordFailure,

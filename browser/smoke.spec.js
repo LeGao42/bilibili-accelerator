@@ -167,6 +167,7 @@ test.describe("with room for the whole panel", () => {
     const off = { en: [], zh: [] };
     await badge(page).click();
     await page.locator("#ba-adv-toggle").click();
+    await page.locator("#ba-pro-toggle").click();
     const serverSelect = page.locator("select:has(option[value=fixed])");
     // Measure both auto (shows multi-server) and fixed (shows Akamai) so every
     // switch row is measured while visible.
@@ -175,6 +176,7 @@ test.describe("with room for the whole panel", () => {
       for (const [lang, button] of [["en", "EN"], ["zh", "中"]]) {
         await page.getByRole("button", { name: button, exact: true }).click();
         await expect(page.locator("#ba-adv-label")).toHaveText(strings[lang].advHide);
+        await expect(page.locator("#ba-pro-label")).toHaveText(strings[lang].proHide);
         const bad = await page.evaluate(notesOffOneLine, statusTexts(strings[lang]));
         off[lang].push(...bad);
       }
@@ -183,9 +185,22 @@ test.describe("with room for the whole panel", () => {
   });
 });
 
+test("pro controls stay tucked away until Pro options is expanded, and palette has 4 curated accents", async ({ page }) => {
+  await badge(page).click();
+  await page.locator("#ba-adv-toggle").click();
+  await expect(page.locator(".ba-sw")).toHaveCount(4);
+  await expect(page.locator("#ba-pro")).toBeHidden();
+  await expect(page.locator("#ba-diag")).toBeHidden();
+
+  await page.locator("#ba-pro-toggle").click();
+  await expect(page.locator("#ba-pro")).toBeVisible();
+  await expect(page.locator("#ba-diag")).toBeVisible();
+});
+
 test("mainland mode filters overseas options in fixed-server picker and updates selection", async ({ page }) => {
   await badge(page).click();
   await page.locator("#ba-adv-toggle").click();
+  await page.locator("#ba-pro-toggle").click();
   await page.locator("select:has(option[value=fixed])").selectOption("fixed");
   const fixedHost = page.locator("#ba-fixed-host");
   const before = await fixedHost.locator("option").evaluateAll((els) => els.map((e) => e.value));
@@ -200,6 +215,7 @@ test("mainland mode filters overseas options in fixed-server picker and updates 
 test("Alt+B hides and restores the badge, and clear-history works", async ({ page }) => {
   await badge(page).click();
   await page.locator("#ba-adv-toggle").click();
+  await page.locator("#ba-pro-toggle").click();
   await page.locator("#ba-clear-history").click();
   await expect(page.locator("#ba-clear-history")).toHaveText("Cleared ✓");
 
@@ -207,4 +223,26 @@ test("Alt+B hides and restores the badge, and clear-history works", async ({ pag
   await expect(badge(page)).toBeHidden();
   await page.keyboard.press("Alt+KeyB");
   await expect(badge(page)).toBeVisible();
+});
+
+test("multi-source handles large fragments cleanly and stays transparent when primary keeps up", async ({ page }) => {
+  await badge(page).click();
+  await page.locator("#ba-adv-toggle").click();
+  await page.locator("#ba-pro-toggle").click();
+  await page.locator("#ba-multi").check({ force: true });
+
+  const result = await page.evaluate(async () => {
+    const info = await window.fixture.fetchPlayurl();
+    const url = info.data.dash.video[0].baseUrl;
+    await window.fixture.loadRangeChecked(url, 0, 999);
+    const big = await window.fixture.loadRangeChecked(url, 1000, 1000 + 1024 * 1024 - 1);
+    return { big, diag: window.BiliAccelerator.getDiagnostics() };
+  });
+
+  expect(result.big).toEqual({ status: 206, byteLength: 1024 * 1024, ok: true });
+  expect(result.diag.session.multi.fragments).toBe(1);
+  expect(result.diag.session.multi.helped).toBe(0);
+  expect(result.diag.session.multi.mode).toBe("reactive");
+  // When the primary host handles the fragment alone, the panel stays seamless.
+  await expect(page.locator("#ba-note")).toHaveText("Native server · Overseas · Tencent Cloud");
 });

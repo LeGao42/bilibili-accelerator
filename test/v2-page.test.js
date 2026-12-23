@@ -290,7 +290,8 @@ function fixedServerPanel(initialConfig) {
     serverField: fieldOf(selection),
     fixedField: fieldOf(hostSelect),
     customField: fieldOf(hostInput),
-    adv: elements.find(el => el.className === "ba-adv")
+    adv: elements.find(el => el.className === "ba-adv"),
+    pro: elements.find(el => el.className === "ba-pro")
   });
 }
 
@@ -308,9 +309,9 @@ test("fixed-server rows are hidden in auto mode and follow Server in fixed mode"
   assert.equal(panel.fixedField.hidden, true,
     "auto mode overwrites pcdnHost from the ranking, so the picker has nothing to set");
   assert.equal(panel.customField.hidden, true);
-  const rows = panel.adv.__children;
+  const rows = panel.pro.__children;
   assert.equal(rows.indexOf(panel.fixedField), rows.indexOf(panel.serverField) + 1,
-    "the picker sits directly under Server");
+    "the picker sits directly under Server inside Pro options");
   assert.equal(rows.indexOf(panel.customField), rows.indexOf(panel.serverField) + 2);
 
   panel.selection.value = "fixed";

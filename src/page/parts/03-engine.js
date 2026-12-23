@@ -79,8 +79,11 @@
       multiFailed: {},       // "file|start" -> a multi-source attempt failed; the retry goes out as itself
       sizes: {},             // file -> total size, from the Content-Range of its responses
       multi: {
-        active: false, sources: [], fragments: 0, helped: 0, helpedStreak: 0,
-        promotions: 0, fallbacks: 0, splits: 0, stalls: 0, bytes: {},
+        active: false, parallel: false, mode: "reactive", sources: [], inflight: [],
+        fragments: 0, helped: 0, helpedStreak: 0,
+        aggFragments: 0, aggLowGainStreak: 0, aggCooldownUntil: 0, singleBaselineBps: 0,
+        promotions: 0, fallbacks: 0, splits: 0, hedges: 0, stalls: 0,
+        playerAborts: 0, wasteBytes: 0, bytes: {},
         est: routing.createEstimator()
       }
     };
@@ -214,12 +217,25 @@
           return;
         }
       }
+      const multiInflight = session.multi && session.multi.inflight;
+      if (multiInflight) {
+        for (let j = 0; j < multiInflight.length; j += 1) {
+          const mreq = multiInflight[j];
+          if (!mreq.cache && mreq.href === href) {
+            found = mreq;
+            return;
+          }
+        }
+      }
     });
     if (!found) {
       return false;
     }
     found.cache = verdict;
     hostStats(found.session, found.host).cache[verdict] += 1;
+    if (typeof found.onCache === "function") {
+      try { found.onCache(verdict); } catch (_) {}
+    }
     return true;
   }
 
@@ -449,7 +465,10 @@
           measuredMs: stats.est.ms(),
           recentErrors: recentErrors(stats, now)
         });
-        if (verdict) {
+        // Avoid launching a duplicate race on the exact byte range multiSend is
+        // already rescuing in parallel; error-triggered races still go through.
+        const multiBusy = !!(session.multi && session.multi.inflight && session.multi.inflight.length > 0);
+        if (verdict && (!multiBusy || verdict.trigger === "errors")) {
           startRace(session, verdict.trigger, verdict.req ? verdict.req.ref : null);
         }
       }
@@ -998,9 +1017,11 @@
       races: session.races.slice(),
       switches: session.switches.slice(),
       multi: session.multi.active ? {
+        mode: session.multi.mode,
         sources: session.multi.sources.slice(),
         fragments: session.multi.fragments,
         helped: session.multi.helped,
+        aggFragments: session.multi.aggFragments,
         promotions: session.multi.promotions,
         mbps: session.multi.est.estimate() === null ? null : round1(session.multi.est.estimate() / 1e6),
         mbByHost: Object.keys(session.multi.bytes).reduce(function (o, h) {
@@ -1008,7 +1029,10 @@
           return o;
         }, {}),
         splits: session.multi.splits,
+        hedges: session.multi.hedges,
         stalls: session.multi.stalls,
+        playerAborts: session.multi.playerAborts,
+        wasteKb: Math.round((session.multi.wasteBytes || 0) / 1024),
         fallbacks: session.multi.fallbacks
       } : undefined
     };

@@ -39,8 +39,10 @@
       masterTitle: "Acceleration",
       masterNote: "Speed up slow videos automatically",
       retest: "Test other servers",
-      advShow: "Advanced settings",
-      advHide: "Hide advanced",
+      advShow: "Settings",
+      advHide: "Hide settings",
+      proShow: "Pro options",
+      proHide: "Hide pro options",
       fAccent: "Accent",
       fBadge: "⚡ button",
       badgeReset: "Reset",
@@ -51,8 +53,7 @@
       historyCleared: "Cleared ✓",
       themeLight: "Light theme", themeDark: "Dark theme",
       accents: {
-        bili: "Bilibili Blue", teal: "Teal", emerald: "Emerald", violet: "Violet",
-        pink: "Pink", sunset: "Sunset", graphite: "Graphite"
+        bili: "Bilibili Blue", pink: "Bilibili Pink", emerald: "Jade Green", graphite: "Graphite"
       },
       fServer: "Server", fWhen: "Apply to", fFixed: "Fixed server", fMcdn: "MCDN",
       selAuto: "Auto (by measurement)", selFixed: "Use a fixed server",
@@ -106,8 +107,10 @@
       masterTitle: "加速",
       masterNote: "自动为慢视频提速",
       retest: "测试其他线路",
-      advShow: "高级设置",
-      advHide: "收起高级设置",
+      advShow: "设置",
+      advHide: "收起设置",
+      proShow: "专业选项",
+      proHide: "收起专业选项",
       fAccent: "主题色",
       fBadge: "悬浮球",
       badgeReset: "复位",
@@ -118,8 +121,7 @@
       historyCleared: "已清除 ✓",
       themeLight: "浅色", themeDark: "深色",
       accents: {
-        bili: "哔哩蓝", teal: "青碧", emerald: "翠绿", violet: "星紫",
-        pink: "少女粉", sunset: "落日橙", graphite: "石墨灰"
+        bili: "哔哩蓝", pink: "哔哩粉", emerald: "浅翠绿", graphite: "极简灰"
       },
       fServer: "服务器", fWhen: "适用范围", fFixed: "固定服务器", fMcdn: "MCDN",
       selAuto: "自动（按实测选择）", selFixed: "使用固定服务器",

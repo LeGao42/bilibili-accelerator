@@ -769,7 +769,7 @@ test("multi-source: when the first host falls behind, more hosts take over the r
   assert.ok(hosts.size >= 3, "helpers joined: " + [...hosts]);
   const multi = env.api.getDiagnostics().session.multi;
   assert.equal(multi.helped, 1);
-  assert.ok(multi.splits >= 2);
+  assert.ok(multi.splits + multi.hedges >= 2);
 });
 
 test("multi-source: a host that ignores the range is dropped, and the others finish", async () => {

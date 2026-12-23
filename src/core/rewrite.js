@@ -31,14 +31,13 @@
   // Panel appearance options. Keys only — the actual accent hexes and dark/light
   // surface tokens live in the page UI; core just owns the allowed values so a
   // stored or bridged config can be validated back to a known-good default.
+  // Curated to four timeless essentials: Bilibili Blue, Bilibili Pink, Jade Green,
+  // and neutral Graphite.
   const ACCENT_KEYS = Object.freeze([
-    "bili",     // Bilibili blue (default — unchanged for existing users)
-    "teal",
-    "emerald",
-    "violet",
-    "pink",     // Little-TV pink
-    "sunset",
-    "graphite"
+    "bili",     // Bilibili blue (default)
+    "pink",     // Bilibili signature pink
+    "emerald",  // Calm jade green
+    "graphite"  // Minimalist neutral ink/slate
   ]);
   const THEME_MODES = Object.freeze(["system", "light", "dark"]);
 

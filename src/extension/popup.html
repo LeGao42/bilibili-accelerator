@@ -5,41 +5,54 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Bilibili Accelerator</title>
   <style>
-    :root { color-scheme: light dark; }
-    body {
-      width: 268px; margin: 0; padding: 16px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      color: #17202a; background: #fff;
+    :root {
+      color-scheme: light dark;
+      --p-accent: #00aeec;
+      --p-accent-on: #ffffff;
+      --p-bg: #ffffff;
+      --p-card: #f8fafc;
+      --p-border: rgba(15, 23, 42, .08);
+      --p-ink: #17202a;
+      --p-soft: #64748b;
+      --p-pill: #f1f5f9;
+      --p-slider-off: #cbd5e1;
     }
-    .head { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
-    .head svg { width: 18px; height: 18px; color: #00aeec; }
-    .head h1 { font-size: 14px; font-weight: 800; margin: 0; }
+    :root[data-theme="dark"] {
+      --p-bg: #14171d;
+      --p-card: #1b2028;
+      --p-border: rgba(255, 255, 255, .08);
+      --p-ink: #e8edf2;
+      --p-soft: #94a3b8;
+      --p-pill: #232933;
+      --p-slider-off: #374151;
+    }
+    * { box-sizing: border-box; }
+    body {
+      width: 268px; margin: 0; padding: 15px 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      color: var(--p-ink); background: var(--p-bg);
+    }
+    .head { display: flex; align-items: center; gap: 8px; margin-bottom: 13px; }
+    .head svg { width: 17px; height: 17px; color: var(--p-accent); flex: 0 0 auto; }
+    .head h1 { font-size: 13.5px; font-weight: 750; letter-spacing: -.01em; margin: 0; }
     .row {
       display: flex; align-items: center; justify-content: space-between; gap: 12px;
-      padding: 11px 12px; border: 1px solid #e5eaf0; border-radius: 10px; background: #fff;
+      padding: 10px 12px; border: 1px solid var(--p-border); border-radius: 12px; background: var(--p-card);
     }
     .row .t { display: grid; gap: 2px; }
-    .row .title { font-size: 13px; font-weight: 700; }
-    .row .note { font-size: 11px; color: #6b7785; }
-    .switch { position: relative; width: 42px; height: 24px; flex: 0 0 auto; }
+    .row .title { font-size: 13px; font-weight: 650; }
+    .row .note { font-size: 11px; color: var(--p-soft); }
+    .switch { position: relative; width: 38px; height: 22px; flex: 0 0 auto; }
     .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-    .slider { position: absolute; inset: 0; border-radius: 999px; background: #c9d3dd; cursor: pointer; transition: background .16s; }
-    .slider:before { content: ""; position: absolute; width: 20px; height: 20px; left: 2px; top: 2px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.22); transition: transform .16s; }
-    .switch input:checked + .slider { background: #00aeec; }
-    .switch input:checked + .slider:before { transform: translateX(18px); }
-    .hint { font-size: 11px; color: #6b7785; line-height: 1.5; margin: 12px 2px 0; }
-    .lang { margin-left: auto; display: inline-flex; border: 1px solid #d5dde5; border-radius: 8px; overflow: hidden; }
-    .lang-btn { border: none; background: #fff; color: #6b7785; font-size: 11px; font-weight: 700; padding: 4px 10px; cursor: pointer; }
-    .lang-btn + .lang-btn { border-left: 1px solid #e5eaf0; }
-    .lang-btn.active { background: #00aeec; color: #fff; }
-    @media (prefers-color-scheme: dark) {
-      body { background: #1b1f24; color: #e6eaee; }
-      .row { background: #23282e; border-color: #333a42; }
-      .row .note, .hint { color: #98a3ad; }
-      .lang, .lang-btn + .lang-btn { border-color: #333a42; }
-      .lang-btn { background: #23282e; color: #98a3ad; }
-      .lang-btn.active { background: #00aeec; color: #fff; }
-    }
+    .slider { position: absolute; inset: 0; border-radius: 999px; background: var(--p-slider-off); cursor: pointer; transition: background .18s ease; }
+    .slider:before { content: ""; position: absolute; width: 18px; height: 18px; left: 2px; top: 2px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .22); transition: transform .18s cubic-bezier(.4, 0, .2, 1); }
+    .switch input:checked + .slider { background: var(--p-accent); }
+    .switch input:checked + .slider:before { transform: translateX(16px); }
+    .hint { font-size: 11px; color: var(--p-soft); line-height: 1.5; margin: 11px 2px 0; }
+    .lang { margin-left: auto; display: inline-flex; padding: 2px; border: 1px solid var(--p-border); border-radius: 9px; background: var(--p-pill); }
+    .lang-btn { border: none; background: transparent; color: var(--p-soft); font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 6px; cursor: pointer; transition: background .15s ease, color .15s ease; }
+    .lang-btn.active { background: var(--p-accent); color: var(--p-accent-on); }
   </style>
 </head>
 <body>
@@ -63,7 +76,7 @@
     </label>
   </div>
 
-  <p class="hint" data-i18n="hint">Open a Bilibili video and tap the ⚡ in the corner for live status and advanced settings.</p>
+  <p class="hint" data-i18n="hint">Open a Bilibili video and tap the ⚡ in the corner for live status and settings.</p>
 
   <script src="popup.js"></script>
 </body>

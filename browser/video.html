@@ -39,6 +39,27 @@ window.fixture = {
       xhr.onerror = function () { reject(new Error("segment request failed")); };
       xhr.send();
     });
+  },
+
+  loadRangeChecked: function (url, start, end) {
+    return new Promise(function (resolve, reject) {
+      const xhr = new XMLHttpRequest();
+      xhr.open("GET", url);
+      xhr.responseType = "arraybuffer";
+      xhr.setRequestHeader("Range", "bytes=" + start + "-" + end);
+      xhr.onload = function () {
+        const view = new Uint8Array(xhr.response);
+        let ok = view.length === end - start + 1;
+        for (let i = 0; ok && i < view.length; i += 1) {
+          if (view[i] !== (start + i) % 251) {
+            ok = false;
+          }
+        }
+        resolve({ status: xhr.status, byteLength: view.length, ok });
+      };
+      xhr.onerror = function () { reject(new Error("range request failed")); };
+      xhr.send();
+    });
   }
 };
 </script>

@@ -634,3 +634,27 @@ test("speed card footer surfaces CDN cache hit/miss summary when extension relay
   const foot = env.dom.nodes.get("ba-spd-foot");
   assert.ok(foot.textContent.includes("cache 1/1"), "shows cache hit ratio in speed footer: " + foot.textContent);
 });
+
+test("curated 4-color accent palette adapts per theme and tucks expert controls behind Pro drawer", () => {
+  assert.deepEqual([...core.ACCENT_KEYS], ["bili", "pink", "emerald", "graphite"]);
+  assert.equal(core.normalizeConfig({ accent: "violet" }).accent, "bili", "removed accents migrate cleanly to bili");
+
+  const env = loadPageEnv({ withUi: true, initialConfig: { accent: "graphite", theme: "dark" } });
+  const host = env.dom.nodes.get("bili-accelerator-button");
+  assert.equal(host.style["--ba-accent"], "#94a3b8", "graphite uses luminous slate in dark mode");
+  assert.equal(host.style["--ba-accent-on"], "#0f172a", "dark-mode graphite pairs with dark ink on active pills");
+
+  env.api.setConfig({ accent: "pink", theme: "light" });
+  assert.equal(host.style["--ba-accent"], "#fb7299", "preserves Bilibili signature pink");
+  assert.equal(host.style["--ba-accent-on"], "#ffffff");
+
+  const pro = env.dom.nodes.get("ba-pro");
+  const proToggle = env.dom.nodes.get("ba-pro-toggle");
+  assert.ok(pro && proToggle, "Pro drawer and toggle exist");
+  assert.equal(pro.classList.contains("open"), false, "Pro drawer starts collapsed by default");
+  assert.equal(proToggle.getAttribute("aria-expanded"), "false");
+
+  proToggle.dispatch("click");
+  assert.equal(pro.classList.contains("open"), true, "clicking Pro toggle reveals expert controls");
+  assert.equal(proToggle.getAttribute("aria-expanded"), "true");
+});

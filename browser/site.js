@@ -76,14 +76,23 @@ function answer(route, site) {
       });
     }
     site.segments.push(request.url());
+    const rangeHeader = request.headers()["range"] || "";
+    const rm = /bytes=(\d+)-(\d+)/i.exec(rangeHeader);
+    const start = rm ? Number(rm[1]) : 0;
+    const end = rm ? Number(rm[2]) : SEGMENT_BYTES - 1;
+    const len = Math.max(0, end - start + 1);
+    const body = Buffer.alloc(len);
+    for (let i = 0; i < len; i += 1) {
+      body[i] = (start + i) % 251;
+    }
     return route.fulfill({
       status: 206,
       contentType: "video/mp4",
       headers: Object.assign({
-        "content-range": "bytes 0-" + (SEGMENT_BYTES - 1) + "/4194304",
+        "content-range": "bytes " + start + "-" + end + "/4194304",
         "access-control-expose-headers": "content-range"
       }, cors),
-      body: Buffer.alloc(SEGMENT_BYTES)
+      body
     });
   }
   site.stray.push(request.method() + " " + request.url());

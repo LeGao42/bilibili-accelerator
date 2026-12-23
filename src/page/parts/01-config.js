@@ -1,4 +1,4 @@
-  const VERSION = "0.5.2";
+  const VERSION = "0.6.0";
   const STORAGE_KEY = "biliAccelerator.config.v2";
   const LEGACY_KEY = "biliAccelerator.config.v1";
   // Per-host history of measured delivery, per region. It only orders the
@@ -112,17 +112,32 @@
 
   // ---- panel appearance ---------------------------------------------------
 
-  // Accent presets keyed by core.ACCENT_KEYS. `hex` is the primary accent,
-  // `strong` the pressed/hover shade, `gradA`/`gradB` the ⚡ toggle gradient.
+  // Curated four-color accent system keyed by core.ACCENT_KEYS, individually
+  // tuned for light and dark surfaces so every palette holds crisp contrast
+  // (including Graphite switching to luminous slate with dark ink in dark mode).
   const ACCENT_PRESETS = {
-    bili:     { hex: "#00aeec", strong: "#0091cc", gradA: "#00b5f5", gradB: "#0091cc" },
-    teal:     { hex: "#0d9488", strong: "#0b7d73", gradA: "#14b8a6", gradB: "#0b7d73" },
-    emerald:  { hex: "#10b981", strong: "#0e9d6e", gradA: "#25c894", gradB: "#0e9d6e" },
-    violet:   { hex: "#7c5cff", strong: "#6544e0", gradA: "#8f74ff", gradB: "#6544e0" },
-    pink:     { hex: "#fb7299", strong: "#e85d86", gradA: "#ff86ab", gradB: "#e85d86" },
-    sunset:   { hex: "#f97316", strong: "#db5f0c", gradA: "#ff8a3d", gradB: "#db5f0c" },
-    graphite: { hex: "#46566a", strong: "#33404f", gradA: "#556579", gradB: "#33404f" }
+    bili: {
+      light: { hex: "#00aeec", strong: "#0095cc", gradA: "#18b9f5", gradB: "#0098d4", on: "#ffffff", shadow: 0.34 },
+      dark:  { hex: "#29baf2", strong: "#13a4de", gradA: "#3cc4f7", gradB: "#0c9bd4", on: "#ffffff", shadow: 0.36 }
+    },
+    pink: {
+      light: { hex: "#fb7299", strong: "#e85983", gradA: "#ff88aa", gradB: "#f05d89", on: "#ffffff", shadow: 0.36 },
+      dark:  { hex: "#ff7ca3", strong: "#f4628d", gradA: "#ff91b3", gradB: "#ec5886", on: "#ffffff", shadow: 0.38 }
+    },
+    emerald: {
+      light: { hex: "#10a37f", strong: "#0c8a6b", gradA: "#1bb891", gradB: "#0d9473", on: "#ffffff", shadow: 0.32 },
+      dark:  { hex: "#2ec99d", strong: "#1eb489", gradA: "#3fd6ab", gradB: "#1aa87f", on: "#0b1a15", shadow: 0.34 }
+    },
+    graphite: {
+      light: { hex: "#334155", strong: "#1e293b", gradA: "#475569", gradB: "#273447", on: "#ffffff", shadow: 0.26 },
+      dark:  { hex: "#94a3b8", strong: "#cbd5e1", gradA: "#a8b6c8", gradB: "#7c8ca3", on: "#0f172a", shadow: 0.28 }
+    }
   };
+
+  function resolveAccent(key, theme) {
+    const entry = ACCENT_PRESETS[key] || ACCENT_PRESETS.bili;
+    return entry[theme] || entry.light;
+  }
 
   // Header theme-toggle glyphs; swapped by updateAppearanceControls per resolved theme.
   const SUN_SVG = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm0-13a1 1 0 0 1 1 1v1a1 1 0 1 1-2 0V5a1 1 0 0 1 1-1Zm0 14a1 1 0 0 1 1 1v1a1 1 0 1 1-2 0v-1a1 1 0 0 1 1-1ZM4 12a1 1 0 0 1 1-1h1a1 1 0 1 1 0 2H5a1 1 0 0 1-1-1Zm14 0a1 1 0 0 1 1-1h1a1 1 0 1 1 0 2h-1a1 1 0 0 1-1-1ZM6.3 6.3a1 1 0 0 1 1.4 0l.7.7a1 1 0 1 1-1.4 1.4l-.7-.7a1 1 0 0 1 0-1.4Zm9.3 9.3a1 1 0 0 1 1.4 0l.7.7a1 1 0 1 1-1.4 1.4l-.7-.7a1 1 0 0 1 0-1.4Zm1.4-9.3a1 1 0 0 1 0 1.4l-.7.7a1 1 0 1 1-1.4-1.4l.7-.7a1 1 0 0 1 1.4 0ZM7.7 15.6a1 1 0 0 1 0 1.4l-.7.7a1 1 0 0 1-1.4-1.4l.7-.7a1 1 0 0 1 1.4 0Z\"/></svg>";
@@ -131,32 +146,32 @@
   // Surface tokens per resolved theme; the accent tokens are layered on top.
   const SURFACES = {
     light: {
-      "--ba-surface": "rgba(255,255,255,.97)", "--ba-card": "#ffffff",
-      "--ba-border": "#e5eaf0", "--ba-border-in": "#d5dde5",
-      "--ba-ink": "#17202a", "--ba-ink-strong": "#111827", "--ba-ink-mid": "#46515c",
-      "--ba-ink-soft": "#6b7785", "--ba-ink-faint": "#8a95a1",
-      "--ba-dot-bg": "#eef2f6", "--ba-dot": "#9aa6b2",
-      "--ba-good-bg": "#e6f8ee", "--ba-good": "#19a974",
-      "--ba-warn-bg": "#fff4e0", "--ba-warn": "#e8910c",
-      "--ba-slider-off": "#c9d3dd", "--ba-panel-shadow": "rgba(21,32,43,.24)",
-      "--ba-chevron": "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%236b7785' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")"
+      "--ba-surface": "rgba(255,255,255,.96)", "--ba-card": "#f8fafc", "--ba-card-input": "#ffffff",
+      "--ba-border": "rgba(15,23,42,.08)", "--ba-border-in": "rgba(15,23,42,.13)",
+      "--ba-ink": "#17202a", "--ba-ink-strong": "#0f172a", "--ba-ink-mid": "#475569",
+      "--ba-ink-soft": "#64748b", "--ba-ink-faint": "#94a3b8",
+      "--ba-dot-bg": "#f1f5f9", "--ba-dot": "#94a3b8",
+      "--ba-good-bg": "rgba(16,163,127,.11)", "--ba-good": "#10a37f",
+      "--ba-warn-bg": "rgba(232,145,12,.12)", "--ba-warn": "#d97706",
+      "--ba-slider-off": "#cbd5e1", "--ba-panel-shadow": "rgba(15,23,42,.16)",
+      "--ba-chevron": "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2364748b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")"
     },
     dark: {
-      "--ba-surface": "rgba(22,26,32,.975)", "--ba-card": "#1c222b",
-      "--ba-border": "#2b323d", "--ba-border-in": "#38414d",
-      "--ba-ink": "#e8edf2", "--ba-ink-strong": "#f4f7fa", "--ba-ink-mid": "#b9c3ce",
-      "--ba-ink-soft": "#93a0ac", "--ba-ink-faint": "#6f7b87",
-      "--ba-dot-bg": "#262d37", "--ba-dot": "#6f7b87",
-      "--ba-good-bg": "rgba(25,169,116,.16)", "--ba-good": "#2ed3a0",
-      "--ba-warn-bg": "rgba(232,145,12,.16)", "--ba-warn": "#f0a838",
-      "--ba-slider-off": "#3a434f", "--ba-panel-shadow": "rgba(0,0,0,.5)",
-      "--ba-chevron": "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2393a0ac' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")"
+      "--ba-surface": "rgba(20,23,29,.96)", "--ba-card": "#1b2028", "--ba-card-input": "#151920",
+      "--ba-border": "rgba(255,255,255,.08)", "--ba-border-in": "rgba(255,255,255,.14)",
+      "--ba-ink": "#e8edf2", "--ba-ink-strong": "#f8fafc", "--ba-ink-mid": "#cbd5e1",
+      "--ba-ink-soft": "#94a3b8", "--ba-ink-faint": "#64748b",
+      "--ba-dot-bg": "#232933", "--ba-dot": "#64748b",
+      "--ba-good-bg": "rgba(46,201,157,.14)", "--ba-good": "#2ec99d",
+      "--ba-warn-bg": "rgba(245,158,11,.15)", "--ba-warn": "#f59e0b",
+      "--ba-slider-off": "#374151", "--ba-panel-shadow": "rgba(0,0,0,.52)",
+      "--ba-chevron": "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2394a3b8' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")"
     }
   };
 
   // The speed canvas can't cheaply read CSS vars per frame, so applyTheme caches
   // the values it needs: accent for the line/fill, card for the endpoint halo.
-  const speedPaint = { accent: "#00aeec", accentRgb: "0,174,236", card: "#ffffff" };
+  const speedPaint = { accent: "#00aeec", accentRgb: "0,174,236", card: "#f8fafc" };
 
   function resolveTheme() {
     if (config.theme === "light" || config.theme === "dark") {
@@ -183,17 +198,19 @@
     if (!host) {
       return;
     }
-    const accent = ACCENT_PRESETS[config.accent] || ACCENT_PRESETS.bili;
-    const surface = SURFACES[resolveTheme()] || SURFACES.light;
+    const theme = resolveTheme();
+    const accent = resolveAccent(config.accent, theme);
+    const surface = SURFACES[theme] || SURFACES.light;
     Object.keys(surface).forEach(function (name) {
       host.style.setProperty(name, surface[name]);
     });
     const rgb = hexToRgb(accent.hex);
     host.style.setProperty("--ba-accent", accent.hex);
     host.style.setProperty("--ba-accent-strong", accent.strong);
+    host.style.setProperty("--ba-accent-on", accent.on);
     host.style.setProperty("--ba-grad-a", accent.gradA);
     host.style.setProperty("--ba-grad-b", accent.gradB);
-    host.style.setProperty("--ba-accent-shadow", "rgba(" + rgb + ",.42)");
+    host.style.setProperty("--ba-accent-shadow", "rgba(" + rgb + "," + accent.shadow + ")");
     speedPaint.accent = accent.hex;
     speedPaint.accentRgb = rgb;
     speedPaint.card = surface["--ba-card"];
