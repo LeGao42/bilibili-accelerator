@@ -3,7 +3,10 @@
     setConfig: function (next) {
       saveConfig(Object.assign({}, config, next || {}));
       syncControlsFromConfig();
-      renderStatus();
+      // applyLang() re-renders the status too, and re-translates the panel when
+      // `lang` changed; the panel's own 中/EN toggle would otherwise see the
+      // language already set and leave it half translated.
+      applyLang();
       applyTheme();
       return this.getConfig();
     },

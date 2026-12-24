@@ -204,6 +204,9 @@
     Object.keys(surface).forEach(function (name) {
       host.style.setProperty(name, surface[name]);
     });
+    // Native parts the panel doesn't draw itself (a scrollbar, a <select>'s
+    // open list) follow the panel's theme rather than the page's.
+    host.style.setProperty("color-scheme", theme);
     const rgb = hexToRgb(accent.hex);
     host.style.setProperty("--ba-accent", accent.hex);
     host.style.setProperty("--ba-accent-strong", accent.strong);

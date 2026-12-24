@@ -2145,6 +2145,9 @@
     Object.keys(surface).forEach(function (name) {
       host.style.setProperty(name, surface[name]);
     });
+    // Native parts the panel doesn't draw itself (a scrollbar, a <select>'s
+    // open list) follow the panel's theme rather than the page's.
+    host.style.setProperty("color-scheme", theme);
     const rgb = hexToRgb(accent.hex);
     host.style.setProperty("--ba-accent", accent.hex);
     host.style.setProperty("--ba-accent-strong", accent.strong);
@@ -6303,7 +6306,13 @@
       "@keyframes ba-burst{0%{opacity:.75;transform:scale(1)}100%{opacity:0;transform:scale(1.8)}}",
       ".ba-panel{display:none;flex-direction:column;position:absolute;right:0;bottom:48px;width:min(340px,calc(100vw - 36px));max-height:calc(100vh - 96px);padding:15px 16px 12px;border:1px solid var(--ba-border);border-radius:16px;background:var(--ba-surface);box-shadow:0 20px 48px var(--ba-panel-shadow),0 2px 10px rgba(0,0,0,.06);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px)}",
       ".ba-panel.open{display:flex}",
-      ".ba-body{overflow-y:auto;min-height:0}",
+      // A thin scrollbar in the panel's own colours. The body reaches 12px into
+      // the panel's right padding and pads it back, so the scrollbar (Advanced
+      // open) sits near the panel's edge instead of against the cards.
+      ".ba-body{overflow-y:auto;min-height:0;margin-right:-12px;padding-right:12px;scrollbar-width:thin;scrollbar-color:var(--ba-border-in) transparent}",
+      ".ba-body::-webkit-scrollbar{width:8px}",
+      ".ba-body::-webkit-scrollbar-track{background:transparent}",
+      ".ba-body::-webkit-scrollbar-thumb{background:var(--ba-border-in);border-radius:4px}",
       ".ba-head{display:flex;align-items:center;gap:8px;margin-bottom:12px}",
       ".ba-head>svg{width:17px;height:17px;color:var(--ba-accent);flex:0 0 auto}",
       ".ba-seg{position:relative;display:inline-grid;grid-template-columns:30px 30px;height:24px;padding:2px;border:1px solid var(--ba-border);border-radius:9px;background:var(--ba-dot-bg);overflow:hidden;flex:0 0 auto}",
@@ -7026,7 +7035,10 @@
     setConfig: function (next) {
       saveConfig(Object.assign({}, config, next || {}));
       syncControlsFromConfig();
-      renderStatus();
+      // applyLang() re-renders the status too, and re-translates the panel when
+      // `lang` changed; the panel's own 中/EN toggle would otherwise see the
+      // language already set and leave it half translated.
+      applyLang();
       applyTheme();
       return this.getConfig();
     },
